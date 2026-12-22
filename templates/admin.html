@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Панель управления — Фотостудия «Кадр»</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div style="max-width: 1400px; margin: 0 auto; padding: 20px;">
+        <!-- Шапка админки -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+            <h1>🔒 Панель Управления Студией</h1>
+            <div>
+                <a href="/" style="color: var(--text-muted); text-decoration: none; margin-right: 20px; font-weight: 600;">← На главную</a>
+                <a href="/analytics" style="color: #38bdf8; text-decoration: none; margin-right: 20px; font-weight: 600;">📊 Аналитика</a>
+                <a href="/logout" style="color: #ef4444; text-decoration: none; font-weight: 600;">Выйти</a>
+            </div>
+        </div>
+
+        <!-- Таблица всех бронирований -->
+        <div class="table-container" style="margin-bottom: 40px;">
+            <h3 style="padding: 20px 20px 0 20px; margin-bottom: 10px;">Все бронирования студии</h3>
+            <p style="padding: 0 20px; color: var(--text-muted); font-size: 13px; margin-bottom: 15px;">💡 Кликните на строку с бронированием, чтобы открыть карточку клиента ниже.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Клиент</th>
+                        <th>Фотограф</th>
+                        <th>Зал</th>
+                        <th>Дата</th>
+                        <th>Время</th>
+                        <th>Часов</th>
+                        <th>Оплата</th>
+                        <th>Сумма</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr class="booking-row" style="cursor: pointer;"
+                        data-id="{{ row.id }}"
+                        data-client="{{ row.client_name }}"
+                        data-photographer="{{ row.photographer_name }}"
+                        data-hall="{{ row.hall_name }}"
+                        data-date="{{ row.shoot_date }}"
+                        data-time="{{ row.start_time }}"
+                        data-hours="{{ row.hours }}"
+                        data-pay="{{ row.payment }}"
+                        data-price="{{ row.total_price }}">
+                        <td><b>#{{ row.id }}</b></td>
+                        <td style="color: #fff; font-weight: 600;">{{ row.client_name }}</td>
+                        <td>{{ row.photographer_name }}</td>
+                        <td>{{ row.hall_name }}</td>
+                        <td>{{ row.shoot_date }}</td>
+                        <td>{{ row.start_time }}</td>
+                        <td>{{ row.hours }}</td>
+                        <td>{{ row.payment }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ row.total_price }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Карточка выбранного бронирования -->
+        <div class="form-box">
+            <h3>📋 Карточка клиента по выбранному бронированию</h3>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; text-align: left;">
+                <div>
+                    <label>Номер брони</label>
+                    <div id="card-id" class="card-value">-</div>
+                </div>
+                <div>
+                    <label>Клиент</label>
+                    <div id="card-client" class="card-value">-</div>
+                </div>
+                <div>
+                    <label>Фотограф</label>
+                    <div id="card-photographer" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Зал</label>
+                    <div id="card-hall" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Дата съёмки</label>
+                    <div id="card-date" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Время начала</label>
+                    <div id="card-time" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Часов аренды</label>
+                    <div id="card-hours" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Способ оплаты</label>
+                    <div id="card-pay" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Итоговая сумма из СУБД</label>
+                    <div id="card-price" class="card-value-price">-</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Заполнение карточки клиента по клику на строку таблицы
+        document.querySelectorAll('.booking-row').forEach(row => {
+            row.addEventListener('click', function() {
+                document.getElementById('card-id').innerText = '#' + this.dataset.id;
+                document.getElementById('card-client').innerText = this.dataset.client;
+                document.getElementById('card-photographer').innerText = this.dataset.photographer;
+                document.getElementById('card-hall').innerText = this.dataset.hall;
+                document.getElementById('card-date').innerText = this.dataset.date;
+                document.getElementById('card-time').innerText = this.dataset.time;
+                document.getElementById('card-hours').innerText = this.dataset.hours;
+                document.getElementById('card-pay').innerText = this.dataset.pay;
+                document.getElementById('card-price').innerText = this.dataset.price;
+            });
+        });
+    </script>
+</body>
+</html>

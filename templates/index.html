@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Фотостудия «Кадр» — Онлайн-бронирование зала</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        /* Модальные окна авторизации/регистрации */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); backdrop-filter: blur(16px); z-index: 999; justify-content: center; align-items: center; }
+        .modal-content { background: #0f1420; padding: 40px; border-radius: 20px; border: 1px solid var(--border); width: 100%; max-width: 400px; position: relative; }
+        .close-btn { position: absolute; top: 15px; right: 20px; font-size: 24px; cursor: pointer; color: var(--text-muted); }
+        .price-calculator { margin-top: 15px; padding: 12px; background: rgba(56, 189, 248, 0.06); border: 1px dashed rgba(56, 189, 248, 0.28); border-radius: 8px; text-align: center; }
+    </style>
+</head>
+<body>
+    <!-- Верхняя строка: имя студии и блок входа -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; padding: 0 10px;">
+        <span style="font-size: 14px; color: var(--text-muted);">📸 KADR PHOTO STUDIO &nbsp;|&nbsp; Вы зашли как: <b style="color: #fff;">{{ current_user }}</b></span>
+        <div>
+            {% if user_role == 'guest' %}
+                <button onclick="openModal('loginModal')" style="background: none; border: none; color: var(--text-main); font-weight: 700; cursor: pointer; margin-right: 15px;">Войти в аккаунт</button>
+                <button onclick="openModal('regModal')" style="background: var(--accent-blue); border: none; padding: 10px 20px; border-radius: 10px; color: #04121c; font-weight: 700; cursor: pointer;">Забронировать</button>
+            {% else %}
+                {% if user_role == 'admin' %}<a href="/admin" style="color: #38bdf8; text-decoration: none; margin-right: 20px; font-weight: 700;">[Админка]</a><a href="/analytics" style="color: #38bdf8; text-decoration: none; margin-right: 20px; font-weight: 700;">[Аналитика]</a>{% endif %}
+                <a href="/logout" style="color: #ef4444; text-decoration: none; font-weight: 700;">Выйти</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Витрина студии -->
+    <div class="salon-card">
+        <div class="studio-tag">PHOTO · VIDEO · RENTAL</div>
+        <h1 class="salon-name">Фотостудия «Кадр»</h1>
+        <p class="salon-description">Профессиональная фотостудия с залами под любой формат съёмки — от белой циклорамы до интерьерного лофта. В каждом зале установлен комплект импульсного и постоянного света. Выберите зал, фотографа, дату и количество часов аренды, а итоговую стоимость система рассчитает автоматически по прайсу студии.</p>
+
+        <div class="gallery-container">
+            <div class="gallery-title">Наши залы и съёмочные пространства</div>
+            <div class="works-gallery">
+                {% for hall in halls[:4] %}
+                <div class="work-item">
+                    <img src="{{ url_for('static', filename='service_' ~ loop.index ~ '.webp') }}" alt="{{ hall.name }}">
+                    <div class="work-label">{{ hall.name }} ({{ '{:,.0f}'.format(hall.price) }} ₽/час)</div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Основная раскладка: форма слева, таблицы справа -->
+    {% if user_role == 'admin' %}
+    <div class="main-layout">
+    {% else %}
+    <div style="display: flex; flex-direction: column; align-items: center; width: 100%;">
+    {% endif %}
+
+        <!-- Форма бронирования -->
+        <div class="form-box" style="width: 100%; max-width: 460px;">
+            <h3>Забронировать зал</h3>
+            <form id="bookForm">
+                <label>Зал:</label>
+                <select id="hallId" onchange="calculateTotalPrice()">
+                    {% for hall in halls %}
+                    <option value="{{ hall.code }}" data-price="{{ hall.price }}">{{ hall.name }} — {{ '{:,.0f}'.format(hall.price) }} ₽/час</option>
+                    {% endfor %}
+                </select>
+
+                <label>Фотограф:</label>
+                <select id="photographerId">
+                    {% for photographer in photographers %}
+                    <option value="{{ photographer.code }}">{{ photographer.name }} — {{ photographer.spec }}</option>
+                    {% endfor %}
+                </select>
+
+                <div style="display: flex; gap: 15px; text-align: left;">
+                    <div style="flex: 1;">
+                        <label>Дата съёмки:</label>
+                        <input type="date" id="shootDate" required>
+                    </div>
+                    <div style="flex: 1;">
+                        <label>Время начала:</label>
+                        <input type="time" id="startTime" value="12:00" required>
+                    </div>
+                </div>
+
+                <label>Количество часов аренды:</label>
+                <input type="number" id="hours" min="1" max="12" value="2" onchange="calculateTotalPrice()" oninput="calculateTotalPrice()" required>
+
+                <label>Способ оплаты:</label>
+                <select id="payMethod">
+                    <option value="Карта">Банковская карта</option>
+                    <option value="Наличные">Наличные</option>
+                    <option value="СБП">Система быстрых платежей (СБП)</option>
+                </select>
+
+                <!-- Онлайн-калькулятор стоимости аренды -->
+                <div class="price-calculator">
+                    <span style="font-size: 13px; color: var(--text-muted);">Итоговая стоимость аренды:</span>
+                    <div id="livePriceDisplay" style="font-size: 20px; font-weight: 800; color: #38bdf8; margin-top: 4px;">5 000.00 ₽</div>
+                </div>
+
+                <button type="submit">📸 Забронировать зал</button>
+            </form>
+            <div id="statusMsg" class="status-msg"></div>
+        </div>
+
+        <!-- Личные съёмки авторизованного клиента -->
+        {% if user_role == 'client_auth' %}
+        <div class="table-container" style="width: 100%; max-width: 950px; margin-top: 30px;">
+            <h3 style="padding: 20px; margin: 0; color: #38bdf8;">📸 Ваши бронирования залов</h3>
+            {% if user_bookings %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Зал</th>
+                        <th>Фотограф</th>
+                        <th>Дата</th>
+                        <th>Время</th>
+                        <th>Часов</th>
+                        <th>Стоимость</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for booking in user_bookings %}
+                    <tr>
+                        <td><b>#{{ booking.id }}</b></td>
+                        <td style="color: #fff; font-weight: 600;">{{ booking.hall_name }}</td>
+                        <td>{{ booking.photographer_name }}</td>
+                        <td>{{ booking.shoot_date }}</td>
+                        <td>{{ booking.start_time }}</td>
+                        <td>{{ booking.hours }}</td>
+                        <td style="color: #38bdf8; font-weight: 700;">{{ booking.total_price }}</td>
+                        <td><span class="status-badge">{{ booking.status }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="padding: 0 20px 20px 20px; color: var(--text-muted); margin: 0; font-size: 14px;">У вас пока нет бронирований залов.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Все бронирования студии (только для админа) -->
+        {% if user_role == 'admin' %}
+        <div class="table-container">
+            <h3 style="padding: 20px 20px 0 20px; margin-bottom: 15px;">Журнал бронирований студии</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Клиент</th>
+                        <th>Фотограф</th>
+                        <th>Зал</th>
+                        <th>Дата</th>
+                        <th>Время</th>
+                        <th>Часов</th>
+                        <th>Сумма</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td><b>#{{ row.id }}</b></td>
+                        <td style="color: #38bdf8; font-weight: 600;">{{ row.client_name }}</td>
+                        <td>{{ row.photographer_name }}</td>
+                        <td>{{ row.hall_name }}</td>
+                        <td>{{ row.shoot_date }}</td>
+                        <td>{{ row.start_time }}</td>
+                        <td>{{ row.hours }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ row.total_price }}</td>
+                        <td><span class="status-badge">{{ row.status }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Модальное окно входа -->
+    <div id="loginModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('loginModal')">&times;</span>
+            <h2>Авторизация</h2>
+            <label>Email:</label>
+            <input type="email" id="loginEmail" required>
+            <label>Пароль:</label>
+            <input type="password" id="loginPassword" required>
+            <button onclick="handleLogin()" class="modal-action">Войти</button>
+        </div>
+    </div>
+
+    <!-- Модальное окно регистрации -->
+    <div id="regModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('regModal')">&times;</span>
+            <h2>Регистрация</h2>
+            <label>ФИО:</label>
+            <input type="text" id="regFio" required>
+            <label>Email:</label>
+            <input type="email" id="regEmail" required>
+            <label>Пароль:</label>
+            <input type="password" id="regPassword" required>
+            <label>Телефон:</label>
+            <input type="text" id="regPhone" placeholder="+7 (___) ___-__-__">
+            <label>Дата рождения:</label>
+            <input type="date" id="regBirthday" required>
+            <button onclick="handleRegister()" class="modal-action">Зарегистрироваться</button>
+        </div>
+    </div>
+
+    <script>
+        // Открыть/закрыть модальное окно
+        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+        // Онлайн-расчёт стоимости аренды: цена часа зала × количество часов
+        function calculateTotalPrice() {
+            const hallSelect = document.getElementById('hallId');
+            const hours = parseInt(document.getElementById('hours').value) || 0;
+            const display = document.getElementById('livePriceDisplay');
+            // Цена часа берётся из data-price выбранного зала (значения приходят из СУБД)
+            const selected = hallSelect.options[hallSelect.selectedIndex];
+            const pricePerHour = parseFloat(selected.dataset.price) || 0;
+            const total = pricePerHour * hours;
+            display.innerText = total.toLocaleString('ru-RU') + ".00 ₽";
+        }
+
+        // Вход в аккаунт
+        async function handleLogin() {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+            const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+            if (res.ok) { window.location.reload(); } else { alert('Неверные данные авторизации'); }
+        }
+
+        // Регистрация клиента
+        async function handleRegister() {
+            const fio = document.getElementById('regFio').value;
+            const email = document.getElementById('regEmail').value;
+            const password = document.getElementById('regPassword').value;
+            const phone = document.getElementById('regPhone').value;
+            const birthday = document.getElementById('regBirthday').value;
+            const res = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fio, email, password, phone, birthday }) });
+            if (res.ok) { window.location.reload(); } else { alert('Ошибка регистрации'); }
+        }
+
+        // Отправка формы бронирования
+        document.getElementById('bookForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const body = {
+                hallId: document.getElementById('hallId').value,
+                photographerId: document.getElementById('photographerId').value,
+                shootDate: document.getElementById('shootDate').value,
+                startTime: document.getElementById('startTime').value,
+                hours: document.getElementById('hours').value,
+                payMethod: document.getElementById('payMethod').value
+            };
+            const res = await fetch('/api/book', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await res.json();
+
+            const msg = document.getElementById('statusMsg');
+            msg.style.display = 'block';
+            if (res.ok) {
+                msg.innerText = "📸 Бронирование зала успешно оформлено!";
+                msg.style.color = "var(--accent-green)";
+                msg.style.border = "1px solid var(--accent-green)";
+                setTimeout(() => window.location.reload(), 1500);
+            } else {
+                msg.innerText = data.message || "Ошибка бронирования";
+                msg.style.color = "#ef4444";
+                msg.style.border = "1px solid #ef4444";
+            }
+        });
+    </script>
+</body>
+</html>

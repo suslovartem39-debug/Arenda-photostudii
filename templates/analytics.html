@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Аналитика — Фотостудия «Кадр»</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        /* Карточки KPI-показателей */
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; margin-bottom: 40px; }
+        .kpi-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; border-top: 3px solid var(--accent-blue); }
+        .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); font-weight: 700; }
+        .kpi-value { font-size: 26px; font-weight: 800; color: #38bdf8; margin-top: 8px; }
+        .kpi-value.small { font-size: 22px; color: #fff; }
+        .section-title { color: #38bdf8; font-size: 20px; margin: 30px 0 15px; }
+        .bar { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
+    </style>
+</head>
+<body>
+    <div style="max-width: 1400px; margin: 0 auto; padding: 20px;">
+        <!-- Шапка -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+            <h1>📊 Аналитика студии</h1>
+            <div>
+                <a href="/admin" style="color: var(--text-muted); text-decoration: none; margin-right: 20px; font-weight: 600;">← Журнал бронирований</a>
+                <a href="/logout" style="color: #ef4444; text-decoration: none; font-weight: 600;">Выйти</a>
+            </div>
+        </div>
+
+        <!-- KPI-показатели (запрос с агрегатами SUM/COUNT/AVG/MIN/MAX) -->
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-label">Всего съёмок</div>
+                <div class="kpi-value">{{ summary.total_bookings }}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Общая выручка</div>
+                <div class="kpi-value">{{ '{:,.0f}'.format(summary.total_revenue) }} ₽</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Средний чек</div>
+                <div class="kpi-value small">{{ '{:,.0f}'.format(summary.avg_check) }} ₽</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Минимальный чек</div>
+                <div class="kpi-value small">{{ '{:,.0f}'.format(summary.min_check) }} ₽</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Максимальный чек</div>
+                <div class="kpi-value small">{{ '{:,.0f}'.format(summary.max_check) }} ₽</div>
+            </div>
+        </div>
+
+        <!-- Выручка по фотографам (LEFT JOIN + GROUP BY) -->
+        <h2 class="section-title">Выручка по фотографам</h2>
+        <div class="table-container" style="margin-bottom: 30px;">
+            <table>
+                <thead>
+                    <tr><th>Фотограф</th><th>Съёмок</th><th>Часов</th><th>Выручка</th><th>Доля</th></tr>
+                </thead>
+                <tbody>
+                    {% set max_rev = by_photographer|map(attribute='revenue')|max %}
+                    {% for row in by_photographer %}
+                    <tr>
+                        <td style="color: #fff; font-weight: 600;">{{ row.photographer }}</td>
+                        <td>{{ row.bookings }}</td>
+                        <td>{{ row.hours }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ '{:,.0f}'.format(row.revenue) }} ₽</td>
+                        <td style="width: 220px;">
+                            <div class="bar" style="width: {{ (row.revenue / max_rev * 100) if max_rev else 0 }}%;"></div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- ТОП залов (GROUP BY + ORDER BY + TOP N) -->
+        <h2 class="section-title">ТОП-5 залов по выручке</h2>
+        <div class="table-container" style="margin-bottom: 30px;">
+            <table>
+                <thead>
+                    <tr><th>Зал</th><th>Съёмок</th><th>Часов аренды</th><th>Выручка</th></tr>
+                </thead>
+                <tbody>
+                    {% for row in top_halls %}
+                    <tr>
+                        <td style="color: #fff; font-weight: 600;">{{ row.hall }}</td>
+                        <td>{{ row.count }}</td>
+                        <td>{{ row.hours }}</td>
+                        <td style="color: #38bdf8; font-weight: 700;">{{ '{:,.0f}'.format(row.revenue) }} ₽</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Загрузка залов (GROUP BY + HAVING) -->
+        <h2 class="section-title">Загрузка залов</h2>
+        <div class="table-container" style="margin-bottom: 30px;">
+            <table>
+                <thead>
+                    <tr><th>Зал</th><th>Съёмок</th><th>Суммарные часы</th><th>Выручка</th></tr>
+                </thead>
+                <tbody>
+                    {% for row in by_hall %}
+                    <tr>
+                        <td style="color: #fff; font-weight: 600;">{{ row.hall }}</td>
+                        <td>{{ row.count }}</td>
+                        <td>{{ row.hours }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ '{:,.0f}'.format(row.revenue) }} ₽</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- ТОП клиентов и способы оплаты -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px;">
+            <div>
+                <h2 class="section-title">ТОП-5 клиентов</h2>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Клиент</th><th>Съёмок</th><th>Сумма</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for row in top_clients %}
+                            <tr>
+                                <td style="color: #fff; font-weight: 600;">{{ row.client }}</td>
+                                <td>{{ row.count }}</td>
+                                <td style="color: #38bdf8; font-weight: 700;">{{ '{:,.0f}'.format(row.total) }} ₽</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div>
+                <h2 class="section-title">Способы оплаты</h2>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Способ</th><th>Съёмок</th><th>Сумма</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for row in payments %}
+                            <tr>
+                                <td style="color: #fff; font-weight: 600;">{{ row.method }}</td>
+                                <td>{{ row.count }}</td>
+                                <td style="color: #34d399; font-weight: 700;">{{ '{:,.0f}'.format(row.total) }} ₽</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Уникальные отчёты студии: загрузка залов и часов -->
+        <h2 class="section-title">Загрузка залов (часы аренды)</h2>
+        <div class="table-container" style="margin-bottom: 30px;">
+            <table>
+                <thead>
+                    <tr><th>Зал</th><th>Съёмок</th><th>Часов</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% set max_hours = hall_load|map(attribute='hours')|max %}
+                    {% for row in hall_load %}
+                    <tr>
+                        <td style="color: #fff; font-weight: 600;">{{ row.hall }}</td>
+                        <td>{{ row.sessions }}</td>
+                        <td style="color: #38bdf8; font-weight: 700;">{{ row.hours }}</td>
+                        <td style="width: 55%;"><div class="bar" style="width: {{ (row.hours / max_hours * 100) if max_hours else 0 }}%;"></div></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h2 class="section-title">Загруженность по часам начала съёмок</h2>
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr><th>Час</th><th>Съёмок</th></tr>
+                </thead>
+                <tbody>
+                    {% for row in busy_hours %}
+                    <tr>
+                        <td style="color: #fff; font-weight: 600;">{{ row.hour }}</td>
+                        <td style="color: #38bdf8; font-weight: 700;">{{ row.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>
