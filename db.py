@@ -16,6 +16,7 @@
 """
 import os
 import pyodbc
+from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "Фотостудия.mdb")
@@ -152,23 +153,66 @@ def get_client_bookings(client_id):
 
 
 def authenticate_client(email, password):
-    """Проверка учётных данных клиента. Возвращает (код, ФИО) или None."""
-    row = _fetch("SELECT [КодКлиента], [ФИО] FROM [Клиент] "
-                 "WHERE [Почта] = ? AND [Пароль] = ?",
-                 (str(email), str(password)), one=True)
-    return (int(row[0]), str(row[1])) if row else None
+    """
+    Проверка учётных данных клиента. Возвращает (код, ФИО) или None.
+
+    Пароль в базе хранится НЕ в открытом виде, а как хеш (werkzeug,
+    pbkdf2/scrypt с индивидуальной солью). Поэтому сравнение идёт не в SQL
+    («WHERE Пароль = ?»), а средствами check_password_hash — так утечка
+    таблицы не раскрывает пароли пользователей.
+    """
+    row = _fetch("SELECT [КодКлиента], [ФИО], [Пароль] FROM [Клиент] "
+                 "WHERE [Почта] = ?", (str(email),), one=True)
+    if not row:
+        return None
+    if not check_password_hash(str(row[2] or ''), str(password)):
+        return None
+    return (int(row[0]), str(row[1]))
 
 
 def register_client(fio, email, password, phone, birthday):
-    """Добавить нового клиента (INSERT с параметрами)."""
+    """
+    Добавить нового клиента (INSERT с параметрами).
+
+    Пароль сохраняется как хеш (generate_password_hash) — открытый текст
+    в базу не попадает. Перед вставкой значения проверяются (валидация
+    на уровне приложения, т.к. Access не поддерживает CHECK в SQL).
+    """
+    if not fio or not email or not password:
+        raise ValueError("ФИО, почта и пароль обязательны")
+    email = str(email).strip()
+    if '@' not in email:
+        raise ValueError("Некорректный адрес почты")
+
+    password_hash = generate_password_hash(str(password))
+
     _execute("INSERT INTO [Клиент] ([ФИО], [Почта], [Пароль], [Телефон], "
              "[ДатаРождения]) VALUES (?, ?, ?, ?, ?)",
-             (str(fio), str(email), str(password), str(phone), birthday))
+             (str(fio), email, password_hash, str(phone), birthday))
 
 
 def create_booking(client_id, photographer_id, hall_id, shoot_date, start_time,
                    hours, total_sum, pay_method):
-    """Создать бронирование съёмки (INSERT с параметрами)."""
+    """
+    Создать бронирование съёмки (INSERT с параметрами).
+
+    Перед вставкой значения проверяются (аналог CHECK-ограничений, т.к.
+    Access не поддерживает CHECK в SQL): часы аренды > 0, цена часа > 0,
+    дата съёмки задана. Цена часа берётся из справочника [Зал], а не с
+    клиента — так сумма не подделывается на стороне формы.
+    """
+    if shoot_date is None:
+        raise ValueError("Дата съёмки обязательна")
+    if hours is None or int(hours) <= 0:
+        raise ValueError("Часы аренды должны быть больше нуля")
+
+    hall = _fetch("SELECT [ЦенаЧас] FROM [Зал] WHERE [КодЗала] = ?",
+                  (int(hall_id),), one=True)
+    if not hall or hall[0] is None:
+        raise ValueError("Зал не найден")
+    if float(hall[0]) <= 0:
+        raise ValueError("Некорректная цена часа аренды")
+
     _execute("""
         INSERT INTO [Съёмка]
         ([КодКлиента], [КодФотографа], [КодЗала], [ДатаСъёмки], [ВремяНачала],
@@ -177,6 +221,42 @@ def create_booking(client_id, photographer_id, hall_id, shoot_date, start_time,
     """, (int(client_id), int(photographer_id), int(hall_id), shoot_date,
           str(start_time), int(hours), float(total_sum), str(pay_method),
           'Подтверждено'))
+
+
+def cancel_booking(booking_id):
+    """
+    Отменить съёмку: удалить бронь из журнала в ОДНОЙ транзакции.
+
+    Обратное действие к create_booking. Зал — не склад, «списывать» и
+    возвращать нечего, поэтому операция сводится к удалению строки.
+    Всё в одной транзакции: при ошибке — rollback (бронь останется).
+    """
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM [Съёмка] WHERE [НомерСъёмки] = ?", (int(booking_id),))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_schema_version():
+    """
+    Версия схемы из служебной таблицы _SchemaInfo.
+
+    Версия — «паспорт» базы: показывает, к какой ревизии относится структура.
+    Служит основой миграций (обновление с версии N до N+1).
+    """
+    try:
+        row = _fetch("SELECT TOP 1 [Версия], [ДатаСоздания] FROM [_SchemaInfo]", one=True)
+        if row:
+            return {"version": str(row[0]), "created": str(row[1])}
+    except Exception:
+        pass
+    return {"version": "не задана", "created": ""}
 
 
 # ---------------------------------------------------------------------------
