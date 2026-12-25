@@ -2,30 +2,26 @@
 """
 Слой доступа к данным фотостудии «Кадр».
 
-Здесь собраны ВСЕ SQL-запросы приложения к СУБД Microsoft Access
-(файл Фотостудия.mdb):
-  - простые параметризованные выборки справочников;
-  - многотабличные соединения (INNER/LEFT JOIN);
-  - агрегаты (COUNT, SUM, AVG, MIN, MAX);
-  - группировки (GROUP BY ... HAVING);
-  - подзапросы (в т.ч. в условиях WHERE);
-  - топ-N выборки (в Access — конструкция TOP N в SELECT).
+Здесь собраны все SQL-запросы приложения к Microsoft Access
+(файл Фотостудия.mdb через ODBC-драйвер Access): выборки справочников,
+соединения таблиц, агрегаты и группировки, подзапросы, топ-N.
 
-Приложение (app.py) не содержит SQL — оно вызывает функции этого модуля.
-Так разделяются «что хранится в БД» и «как это показывается» (шаблоны).
+Ещё здесь проверка конфликта бронирования: зал не должен быть занят
+дважды в один и тот же интервал времени.
+
+Приложение (app.py) SQL не содержит — оно вызывает функции этого модуля.
 """
-import os
 import pyodbc
 from werkzeug.security import generate_password_hash, check_password_hash
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "Фотостудия.mdb")
-# Строка подключения к Access через ODBC-драйвер
+import config
+
+# Путь к базе берётся из конфигурации (.env / переменные среды)
+DB_PATH = config.DB_PATH
 CONN_STR = f"Driver={{Microsoft Access Driver (*.mdb, *.accdb)}};DBQ={DB_PATH};"
 
 
 def _connect():
-    """Открыть соединение с базой Access."""
     return pyodbc.connect(CONN_STR)
 
 
@@ -41,7 +37,7 @@ def _fetch(sql, params=(), one=False):
 
 
 def _execute(sql, params=()):
-    """Выполнить INSERT/UPDATE/DELETE с параметрами и зафиксировать транзакцию."""
+    """Выполнить INSERT/UPDATE/DELETE и зафиксировать транзакцию."""
     conn = _connect()
     cur = conn.cursor()
     cur.execute(sql, params)
@@ -51,22 +47,17 @@ def _execute(sql, params=()):
 
 
 # ---------------------------------------------------------------------------
-# Базовые выборки справочников (залы, фотографы)
+# Справочники: залы и фотографы
 # ---------------------------------------------------------------------------
 
 def get_hall_prices():
-    """Цены аренды залов: словарь {код зала: цена за час}. Простая выборка."""
+    """Цены аренды залов: словарь {код зала: цена за час}."""
     rows = _fetch("SELECT [КодЗала], [ЦенаЧас] FROM [Зал]")
     return {int(r[0]): float(r[1]) for r in rows if r is not None}
 
 
 def get_halls():
-    """
-    Каталог залов с полным описанием и ценой часа.
-
-    Простая выборка с упорядочиванием по коду — служит витриной залов
-    и источником данных для выпадающего списка в форме бронирования.
-    """
+    """Каталог залов с описанием и ценой часа — для витрины и формы брони."""
     rows = _fetch("SELECT [КодЗала], [Название], [Описание], [ПлощадьКвМ], "
                   "[Вместимость], [ЦенаЧас] FROM [Зал] ORDER BY [КодЗала]")
     return [{"code": int(r[0]), "name": str(r[1]), "description": str(r[2]),
@@ -75,7 +66,7 @@ def get_halls():
 
 
 def get_photographers():
-    """Список фотографов (для формы бронирования)."""
+    """Список фотографов для формы бронирования."""
     rows = _fetch("SELECT [КодФотографа], [ФИО], [Специализация], "
                   "[ГрафикРаботы], [СтажЛет] FROM [Фотограф] ORDER BY [КодФотографа]")
     return [{"code": int(r[0]), "name": str(r[1]), "spec": str(r[2]),
@@ -83,17 +74,11 @@ def get_photographers():
 
 
 # ---------------------------------------------------------------------------
-# Сложные выборки: журнал съёмок с соединением таблиц
+# Журнал съёмок
 # ---------------------------------------------------------------------------
 
 def get_all_bookings():
-    """
-    Журнал всех съёмок студии.
-
-    Демонстрирует INNER JOIN трёх таблиц (Клиент, Фотограф, Зал) —
-    коды заменяются понятными именами прямо в СУБД, без «ручных»
-    словарей в коде приложения.
-    """
+    """Журнал всех съёмок: INNER JOIN трёх таблиц, коды заменены именами."""
     sql = """
         SELECT s.[НомерСъёмки], k.[ФИО], f.[ФИО], z.[Название],
                s.[ДатаСъёмки], s.[ВремяНачала], s.[ЧасовАренды],
@@ -120,14 +105,14 @@ def get_all_bookings():
 
 
 def get_client_id_by_email(email):
-    """Найти код клиента по почте. Параметризованный запрос (? — защита от инъекций)."""
+    """Код клиента по почте. Параметризованный запрос (? — защита от инъекций)."""
     row = _fetch("SELECT [КодКлиента] FROM [Клиент] WHERE [Почта] = ?",
                  (str(email),), one=True)
     return int(row[0]) if row and row[0] is not None else None
 
 
 def get_client_bookings(client_id):
-    """Съёмки конкретного клиента (JOIN + фильтр по параметру) с часами и статусом."""
+    """Съёмки конкретного клиента (JOIN + фильтр по параметру)."""
     sql = """
         SELECT s.[НомерСъёмки], z.[Название], f.[ФИО], s.[ДатаСъёмки],
                s.[ВремяНачала], s.[ЧасовАренды], s.[СпособОплаты],
@@ -156,10 +141,8 @@ def authenticate_client(email, password):
     """
     Проверка учётных данных клиента. Возвращает (код, ФИО) или None.
 
-    Пароль в базе хранится НЕ в открытом виде, а как хеш (werkzeug,
-    pbkdf2/scrypt с индивидуальной солью). Поэтому сравнение идёт не в SQL
-    («WHERE Пароль = ?»), а средствами check_password_hash — так утечка
-    таблицы не раскрывает пароли пользователей.
+    Пароль в базе лежит хешем (werkzeug, с солью), поэтому сравниваем
+    через check_password_hash, а не в SQL.
     """
     row = _fetch("SELECT [КодКлиента], [ФИО], [Пароль] FROM [Клиент] "
                  "WHERE [Почта] = ?", (str(email),), one=True)
@@ -171,13 +154,7 @@ def authenticate_client(email, password):
 
 
 def register_client(fio, email, password, phone, birthday):
-    """
-    Добавить нового клиента (INSERT с параметрами).
-
-    Пароль сохраняется как хеш (generate_password_hash) — открытый текст
-    в базу не попадает. Перед вставкой значения проверяются (валидация
-    на уровне приложения, т.к. Access не поддерживает CHECK в SQL).
-    """
+    """Добавить клиента. Пароль сохраняется хешем, почта проверяется."""
     if not fio or not email or not password:
         raise ValueError("ФИО, почта и пароль обязательны")
     email = str(email).strip()
@@ -191,15 +168,67 @@ def register_client(fio, email, password, phone, birthday):
              (str(fio), email, password_hash, str(phone), birthday))
 
 
+def check_booking_conflict(hall_id, shoot_date, start_time, hours,
+                           exclude_booking_id=None):
+    """
+    Проверить, свободен ли зал в нужный интервал времени.
+
+    Два интервала пересекаются, если начало одного меньше окончания
+    другого и наоборот. Время хранится строками «HH:MM», окончание считаем
+    как «начало + часы аренды». Access не умеет прибавлять часы к строке
+    времени в SQL, так что сравнение идёт в Python.
+
+    Возвращает номер конфликтующей брони (int) или None. При обновлении
+    существующей брони её саму исключаем через exclude_booking_id.
+    """
+    def to_minutes(value):
+        """«HH:MM» → минуты от начала суток."""
+        parts = str(value or '').strip().split(':')
+        try:
+            return int(parts[0]) * 60 + int(parts[1])
+        except (ValueError, IndexError):
+            return None
+
+    new_start = to_minutes(start_time)
+    if new_start is None:
+        raise ValueError("Некорректное время начала съёмки")
+    new_hours = int(hours)
+    if new_hours <= 0:
+        raise ValueError("Часы аренды должны быть больше нуля")
+    new_end = new_start + new_hours * 60
+
+    # Дата хранится как DATETIME, сравниваем по дню (DateValue)
+    sql = """
+        SELECT s.[НомерСъёмки], s.[ВремяНачала], s.[ЧасовАренды]
+        FROM [Съёмка] s
+        WHERE s.[КодЗала] = ? AND DateValue(s.[ДатаСъёмки]) = DateValue(?)
+    """
+    rows = _fetch(sql, (int(hall_id), shoot_date))
+
+    for r in rows:
+        booking_id = int(r[0])
+        if exclude_booking_id is not None and booking_id == int(exclude_booking_id):
+            continue
+        other_start = to_minutes(r[1])
+        if other_start is None:
+            continue
+        other_hours = int(r[2] or 0)
+        other_end = other_start + other_hours * 60
+        # Пересечение полуоткрытых интервалов [start, end)
+        if new_start < other_end and other_start < new_end:
+            return booking_id
+    return None
+
+
 def create_booking(client_id, photographer_id, hall_id, shoot_date, start_time,
                    hours, total_sum, pay_method):
     """
-    Создать бронирование съёмки (INSERT с параметрами).
+    Создать бронирование съёмки.
 
-    Перед вставкой значения проверяются (аналог CHECK-ограничений, т.к.
-    Access не поддерживает CHECK в SQL): часы аренды > 0, цена часа > 0,
-    дата съёмки задана. Цена часа берётся из справочника [Зал], а не с
-    клиента — так сумма не подделывается на стороне формы.
+    Сначала проверяем значения (часы > 0, цена часа > 0, дата задана),
+    затем конфликт брони зала — при занятом интервале возбуждается
+    ValueError. Цена часа берётся из [Зал], а не с клиента, чтобы сумма
+    не подделывалась на стороне формы.
     """
     if shoot_date is None:
         raise ValueError("Дата съёмки обязательна")
@@ -213,6 +242,11 @@ def create_booking(client_id, photographer_id, hall_id, shoot_date, start_time,
     if float(hall[0]) <= 0:
         raise ValueError("Некорректная цена часа аренды")
 
+    conflict = check_booking_conflict(hall_id, shoot_date, start_time, hours)
+    if conflict is not None:
+        raise ValueError("Зал уже занят в этот интервал времени "
+                         "(бронь №%d)" % conflict)
+
     _execute("""
         INSERT INTO [Съёмка]
         ([КодКлиента], [КодФотографа], [КодЗала], [ДатаСъёмки], [ВремяНачала],
@@ -224,13 +258,7 @@ def create_booking(client_id, photographer_id, hall_id, shoot_date, start_time,
 
 
 def cancel_booking(booking_id):
-    """
-    Отменить съёмку: удалить бронь из журнала в ОДНОЙ транзакции.
-
-    Обратное действие к create_booking. Зал — не склад, «списывать» и
-    возвращать нечего, поэтому операция сводится к удалению строки.
-    Всё в одной транзакции: при ошибке — rollback (бронь останется).
-    """
+    """Отменить съёмку — удалить бронь. Всё в одной транзакции."""
     conn = _connect()
     try:
         cur = conn.cursor()
@@ -244,12 +272,7 @@ def cancel_booking(booking_id):
 
 
 def get_schema_version():
-    """
-    Версия схемы из служебной таблицы _SchemaInfo.
-
-    Версия — «паспорт» базы: показывает, к какой ревизии относится структура.
-    Служит основой миграций (обновление с версии N до N+1).
-    """
+    """Версия схемы из служебной таблицы _SchemaInfo."""
     try:
         row = _fetch("SELECT TOP 1 [Версия], [ДатаСоздания] FROM [_SchemaInfo]", one=True)
         if row:
@@ -260,15 +283,11 @@ def get_schema_version():
 
 
 # ---------------------------------------------------------------------------
-# АНАЛИТИКА: агрегаты, группировки, подзапросы, топ-N
+# Аналитика: агрегаты, группировки, подзапросы, топ-N
 # ---------------------------------------------------------------------------
 
 def analytics_summary():
-    """
-    Общие показатели студии одним запросом с агрегатными функциями:
-    количество съёмок, общая выручка, средний чек, минимальная и
-    максимальная сумма съёмки.
-    """
+    """Общие показатели студии: число съёмок, выручка, средний, мин. и макс. чек."""
     row = _fetch("""
         SELECT COUNT(*), SUM([СуммаОплаты]), AVG([СуммаОплаты]),
                MIN([СуммаОплаты]), MAX([СуммаОплаты])
@@ -284,11 +303,7 @@ def analytics_summary():
 
 
 def analytics_by_photographer():
-    """
-    Выручка, число съёмок и суммарные часы по каждому фотографу.
-
-    Демонстрирует LEFT JOIN (фотограф без съёмок тоже попадёт в отчёт) + GROUP BY.
-    """
+    """Выручка, число съёмок и часы по каждому фотографу (LEFT JOIN + GROUP BY)."""
     sql = """
         SELECT f.[ФИО], COUNT(s.[НомерСъёмки]) AS [Съёмок],
                SUM(s.[СуммаОплаты]) AS [Выручка],
@@ -304,12 +319,7 @@ def analytics_by_photographer():
 
 
 def analytics_top_halls(limit=5):
-    """
-    ТОП залов по выручке.
-
-    GROUP BY по залу + ORDER BY + TOP N (в Access ограничение строк
-    задаётся в SELECT: TOP {limit}).
-    """
+    """Топ залов по выручке (в Access лимит задаётся как TOP N в SELECT)."""
     sql = f"""
         SELECT TOP {int(limit)} z.[Название], COUNT(s.[НомерСъёмки]) AS [Съёмок],
                SUM(s.[ЧасовАренды]) AS [Часов], SUM(s.[СуммаОплаты]) AS [Выручка]
@@ -324,11 +334,7 @@ def analytics_top_halls(limit=5):
 
 
 def analytics_by_hall():
-    """
-    Загрузка залов: число съёмок, суммарные часы и выручка по каждому залу.
-
-    GROUP BY по залу + HAVING (оставляем только залы с выручкой больше 0).
-    """
+    """Загрузка залов: число съёмок, часы и выручка (GROUP BY + HAVING)."""
     sql = """
         SELECT z.[Название], COUNT(s.[НомерСъёмки]) AS [Съёмок],
                SUM(s.[ЧасовАренды]) AS [Часов], SUM(s.[СуммаОплаты]) AS [Выручка]
@@ -344,12 +350,7 @@ def analytics_by_hall():
 
 
 def analytics_top_clients(limit=5):
-    """
-    Самые активные клиенты по сумме оплат.
-
-    GROUP BY по клиенту + подзапрос: оставляем только тех, чья суммарная
-    оплата выше средней суммы съёмки по всей студии.
-    """
+    """Клиенты с суммой оплат выше средней по студии (подзапрос + GROUP BY)."""
     sql = f"""
         SELECT TOP {int(limit)} k.[ФИО], COUNT(s.[НомерСъёмки]) AS [Съёмок],
                SUM(s.[СуммаОплаты]) AS [Сумма]
@@ -365,11 +366,7 @@ def analytics_top_clients(limit=5):
 
 
 def analytics_payment_methods():
-    """
-    Распределение съёмок по способам оплаты.
-
-    GROUP BY по строковому полю + COUNT + SUM.
-    """
+    """Распределение съёмок по способам оплаты (GROUP BY + COUNT + SUM)."""
     sql = """
         SELECT [СпособОплаты], COUNT(*) AS [Съёмок], SUM([СуммаОплаты]) AS [Сумма]
         FROM [Съёмка]
@@ -382,12 +379,7 @@ def analytics_payment_methods():
 
 
 def analytics_hall_load():
-    """
-    Загрузка залов: суммарные часы аренды по каждому залу.
-
-    Демонстрирует GROUP BY по залу с суммированием часов аренды —
-    показывает, какой зал пользуется наибольшим спросом.
-    """
+    """Суммарные часы аренды по залам — какой зал популярнее."""
     sql = """
         SELECT h.[Название], COUNT(s.[НомерСъёмки]) AS [Съёмок],
                SUM(s.[ЧасовАренды]) AS [Часов]
@@ -402,11 +394,7 @@ def analytics_hall_load():
 
 
 def analytics_busy_hours():
-    """
-    Распределение съёмок по времени начала (загруженность по часам).
-
-    GROUP BY по вычисляемому выражению LEFT([ВремяНачала], 2).
-    """
+    """Число съёмок по времени начала (GROUP BY по LEFT(ВремяНачала, 2))."""
     sql = """
         SELECT LEFT([ВремяНачала], 2) AS [Час], COUNT(*) AS [Съёмок]
         FROM [Съёмка]
@@ -418,17 +406,11 @@ def analytics_busy_hours():
 
 
 # ---------------------------------------------------------------------------
-# КЭШ АНАЛИТИКИ (замена materialized view)
+# Кэш аналитики
 # ---------------------------------------------------------------------------
 
 def _ensure_cache_table():
-    """
-    Создать служебную таблицу кэша агрегатов, если её ещё нет.
-
-    В Access нет MATERIALIZED VIEW, поэтому роль материализованного
-    представления играет обычная таблица _AnalyticsCache: в неё один раз
-    пишется сводка, а отчёты читают готовые числа — без полного скана.
-    """
+    """Создать таблицу кэша агрегатов, если её ещё нет."""
     conn = _connect()
     cur = conn.cursor()
     try:
@@ -448,19 +430,14 @@ def _ensure_cache_table():
 
 
 def refresh_analytics_cache():
-    """
-    Пересчитать сводку и записать её в кэш (аналог REFRESH MATERIALIZED VIEW).
-
-    Тяжёлый агрегатный запрос выполняется один раз, результат кладётся
-    в _AnalyticsCache; последующие отчёты читают кэш без полного скана.
-    """
+    """Пересчитать сводку и записать её в кэш."""
     _ensure_cache_table()
     s = analytics_summary()
     top = analytics_top_halls(1)
     conn = _connect()
     cur = conn.cursor()
     cur.execute("DELETE FROM [_AnalyticsCache]")
-    for name, val in [("ВсегоЗаписей", s["total_orders"] if "total_orders" in s else s.get("total_bookings", 0)),
+    for name, val in [("ВсегоЗаписей", s["total_bookings"]),
                       ("Выручка", s["total_revenue"]),
                       ("СреднийЧек", s["avg_check"]),
                       ("ТопЗначение", top[0]["revenue"] if top else 0)]:
@@ -473,9 +450,7 @@ def refresh_analytics_cache():
 
 
 def get_cached_summary():
-    """
-    Прочитать сводку из кэша (без пересчёта); если пусто — наполнить.
-    """
+    """Прочитать сводку из кэша; если пусто — наполнить."""
     _ensure_cache_table()
     rows = _fetch("SELECT [Показатель], [Значение], [Обновлено] "
                   "FROM [_AnalyticsCache]")

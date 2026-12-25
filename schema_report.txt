@@ -13,7 +13,7 @@
    - ПлощадьКвМ               INTEGER      null=Y
    - Вместимость              INTEGER      null=Y
    - ЦенаЧас                  CURRENCY     null=Y
-   UNIQUE   Index_437D3794_E14E_43A3 (КодЗала)
+   UNIQUE   Index_6215D767_EB86_4D5F (КодЗала)
    index    ix_hall_name           (Название)
    строк: 5
 
@@ -24,7 +24,7 @@
    - Пароль                   VARCHAR      null=Y
    - Телефон                  VARCHAR      null=Y
    - ДатаРождения             DATETIME     null=Y
-   UNIQUE   Index_1D6EEA2D_7AC8_4F0A (КодКлиента)
+   UNIQUE   Index_25CA12EA_D5A2_42AB (КодКлиента)
    UNIQUE   uq_pochta              (Почта)
    строк: 8
 
@@ -39,7 +39,7 @@
    - СуммаОплаты              CURRENCY     null=Y
    - СпособОплаты             VARCHAR      null=Y
    - СтатусСъёмки             VARCHAR      null=Y
-   UNIQUE   Index_3BEF1EE3_3671_40CE (НомерСъёмки)
+   UNIQUE   Index_098D2054_3EEA_4753 (НомерСъёмки)
    index    fk_Съёмка_1            (КодКлиента)
    index    fk_Съёмка_2            (КодФотографа)
    index    fk_Съёмка_3            (КодЗала)
@@ -56,6 +56,6 @@
    - Телефон                  VARCHAR      null=Y
    - ГрафикРаботы             VARCHAR      null=Y
    - СтажЛет                  INTEGER      null=Y
-   UNIQUE   Index_B6658E75_89CE_4C7A (КодФотографа)
+   UNIQUE   Index_05F6D115_1E4C_43E4 (КодФотографа)
    index    ix_photographer_spec   (Специализация)
    строк: 5

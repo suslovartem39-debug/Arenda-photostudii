@@ -4,8 +4,14 @@
 
 Запуск:  python create_db.py
 Результат: файл Фотостудия.mdb рядом со скриптом.
+
+Демо-пароль клиентов генерируется случайно и печатается в консоль —
+в открытом виде он нигде в репозитории не хранится (сохраняется только хеш).
+SECRET_KEY и доступ администратора пишутся в .env (не коммитится).
 """
 import os
+import secrets
+import string
 import sys
 
 # Подключаем общий генератор баз (лежит на уровень выше, в sites\)
@@ -15,19 +21,27 @@ from db_builder import (
     build_database, write_schema_version, dump_schema,
     counter, text, integer, currency, datetime_,
 )
+from werkzeug.security import generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "Фотостудия.mdb")
 
-# Демонстрационный пароль клиентов. В базе хранится ТОЛЬКО его хеш
-# (werkzeug, pbkdf2/scrypt + соль) — открытого текста в таблице нет.
-from werkzeug.security import generate_password_hash
-DEMO_PASSWORD_HASH = generate_password_hash("222")
+
+def random_password(n=10):
+    """Случайный демо-пароль (не «222» и не «admin777»)."""
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(n))
+
+
+# Демо-пароли генерируются при каждом создании базы
+CLIENT_PASSWORD = random_password()
+ADMIN_PASSWORD = random_password()
+CLIENT_HASH = generate_password_hash(CLIENT_PASSWORD)
 
 
 # Описание таблиц предметной области «Фотостудия»
 TABLES = [
-    # ---- Клиенты студии ----
+    # Клиенты студии
     {
         "name": "Клиент",
         "columns": [
@@ -39,31 +53,30 @@ TABLES = [
             datetime_("ДатаРождения"),
         ],
         "primary_key": "КодКлиента",
-        # UNIQUE-индекс: почта клиента не должна повторяться
-        # (аналог UNIQUE-ограничения; Access не даёт его в CREATE TABLE).
+        # Почта не должна повторяться (в Access уникальность — только индексом)
         "indexes": [
             {"columns": ["Почта"], "unique": True, "name": "uq_pochta"},
         ],
         "rows": [
-            ("Тимофеев Демьян Маркович", "wizi-banike39@mail.ru", DEMO_PASSWORD_HASH,
+            ("Тимофеев Демьян Маркович", "wizi-banike39@mail.ru", CLIENT_HASH,
              "+7 (912) 341-22-10", "1995-05-14 00:00:00"),
-            ("Зайцев Матвей Савельевич", "goc-ubapayu23@mail.ru", DEMO_PASSWORD_HASH,
+            ("Зайцев Матвей Савельевич", "goc-ubapayu23@mail.ru", CLIENT_HASH,
              "+7 (923) 118-90-77", "1993-11-03 00:00:00"),
-            ("Чумакова Ева Александровна", "kibite_wobe20@mail.ru", DEMO_PASSWORD_HASH,
+            ("Чумакова Ева Александровна", "kibite_wobe20@mail.ru", CLIENT_HASH,
              "+7 (905) 774-31-55", "1999-02-27 00:00:00"),
-            ("Абрамов Максим Максимович", "papifet-uya95@mail.ru", DEMO_PASSWORD_HASH,
+            ("Абрамов Максим Максимович", "papifet-uya95@mail.ru", CLIENT_HASH,
              "+7 (916) 502-66-84", "1990-09-18 00:00:00"),
-            ("Орлов Егор Иванович", "jecet_ejihu55@mail.ru", DEMO_PASSWORD_HASH,
+            ("Орлов Егор Иванович", "jecet_ejihu55@mail.ru", CLIENT_HASH,
              "+7 (964) 887-12-39", "1994-12-01 00:00:00"),
-            ("Ершов Семён Маркович", "caluzo-buhu86@mail.ru", DEMO_PASSWORD_HASH,
+            ("Ершов Семён Маркович", "caluzo-buhu86@mail.ru", CLIENT_HASH,
              "+7 (999) 233-45-61", "1997-03-09 00:00:00"),
-            ("Егорова Валерия Львовна", "hive-koyago7@mail.ru", DEMO_PASSWORD_HASH,
+            ("Егорова Валерия Львовна", "hive-koyago7@mail.ru", CLIENT_HASH,
              "+7 (926) 401-78-23", "1996-06-25 00:00:00"),
-            ("Харитонов Георгий Кириллович", "lapavas_uta91@mail.ru", DEMO_PASSWORD_HASH,
+            ("Харитонов Георгий Кириллович", "lapavas_uta91@mail.ru", CLIENT_HASH,
              "+7 (903) 665-90-14", "1992-08-30 00:00:00"),
         ],
     },
-    # ---- Фотографы студии ----
+    # Фотографы студии
     {
         "name": "Фотограф",
         "columns": [
@@ -75,7 +88,7 @@ TABLES = [
             integer("СтажЛет"),
         ],
         "primary_key": "КодФотографа",
-        # Индекс по специализации — ускоряет фильтрацию фотографов по жанру.
+        # Индекс по специализации — ускоряет фильтрацию по жанру
         "indexes": [
             {"columns": ["Специализация"], "name": "ix_photographer_spec"},
         ],
@@ -92,7 +105,7 @@ TABLES = [
              "+7 (997) 245-90-14", "10:00-20:00", 7),
         ],
     },
-    # ---- Залы студии ----
+    # Залы студии
     {
         "name": "Зал",
         "columns": [
@@ -104,7 +117,7 @@ TABLES = [
             currency("ЦенаЧас"),
         ],
         "primary_key": "КодЗала",
-        # Индекс по названию зала — ускоряет сортировку и поиск в каталоге.
+        # Индекс по названию — ускоряет сортировку и поиск
         "indexes": [
             {"columns": ["Название"], "name": "ix_hall_name"},
         ],
@@ -121,7 +134,7 @@ TABLES = [
              70, 12, 2200.0),
         ],
     },
-    # ---- Съёмки (бронирования залов) ----
+    # Съёмки (бронирования залов)
     {
         "name": "Съёмка",
         "columns": [
@@ -137,19 +150,20 @@ TABLES = [
             text("СтатусСъёмки"),
         ],
         "primary_key": "НомерСъёмки",
-        # Реальные FK-связи: съёмка ссылается на клиента, фотографа и зал
+        # Съёмка ссылается на клиента, фотографа и зал
         "foreign_keys": [
             {"column": "КодКлиента", "ref_table": "Клиент", "ref_column": "КодКлиента"},
             {"column": "КодФотографа", "ref_table": "Фотограф", "ref_column": "КодФотографа"},
             {"column": "КодЗала", "ref_table": "Зал", "ref_column": "КодЗала"},
         ],
-        # Индексы по FK-полям и дате съёмки — ускоряют JOIN и фильтрацию.
+        # Индексы по FK-полям и дате — ускоряют JOIN и фильтрацию
         "indexes": [
             {"columns": ["КодКлиента"], "name": "ix_shoot_client"},
             {"columns": ["КодФотографа"], "name": "ix_shoot_photo"},
             {"columns": ["КодЗала"], "name": "ix_shoot_hall"},
             {"columns": ["ДатаСъёмки"], "name": "ix_shoot_date"},
         ],
+        # Интервалы броней не пересекаются по одному залу (разные залы/даты/время)
         "rows": [
             (1, 1, 1, "2026-05-10 00:00:00", "12:00", 2, 5000.0, "Карта", "Подтверждено"),
             (4, 2, 2, "2026-05-12 00:00:00", "15:00", 3, 10500.0, "Наличные", "Подтверждено"),
@@ -168,8 +182,25 @@ TABLES = [
 
 if __name__ == "__main__":
     build_database(DB_PATH, TABLES)
-    # Фиксируем версию схемы в служебной таблице _SchemaInfo
+    # Версия схемы — в служебной таблице _SchemaInfo
     write_schema_version(DB_PATH)
-    # Снимок схемы (таблицы, колонки, индексы, число строк) — вместо EXPLAIN
+    # Снимок схемы (таблицы, колонки, индексы, число строк)
     dump_schema(DB_PATH, os.path.join(BASE_DIR, "schema_report.txt"))
+
+    # Демо-доступы показываем в консоли, в репозитории их нет
     print("База создана:", DB_PATH)
+    print("-" * 50)
+    print("ДЕМО-ДОСТУПЫ (сохраните, больше не покажутся):")
+    print("  Клиент : wizi-banike39@mail.ru /", CLIENT_PASSWORD)
+    print("  Админ  : admin@kadr.ru         /", ADMIN_PASSWORD)
+    print("-" * 50)
+
+    # Записываем конфигурацию в .env (локально, не коммитится)
+    env_path = os.path.join(BASE_DIR, ".env")
+    with open(env_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Локальная конфигурация (не коммитится). Сгенерировано create_db.py\n")
+        f.write("SECRET_KEY=" + secrets.token_hex(16) + "\n")
+        f.write("ADMIN_EMAIL=admin@kadr.ru\n")
+        f.write("ADMIN_PASSWORD=" + ADMIN_PASSWORD + "\n")
+        f.write("DB_PATH=Фотостудия.mdb\n")
+    print("Конфигурация записана в .env (не коммитится)")
