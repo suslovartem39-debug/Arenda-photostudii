@@ -1,0 +1,61 @@
+СНИМОК СХЕМЫ БАЗЫ ДАННЫХ
+============================================================
+
+Таблица: _SchemaInfo
+   - Версия                   VARCHAR      null=Y
+   - ДатаСоздания             DATETIME     null=Y
+   строк: 1
+
+Таблица: Зал
+   - КодЗала                  COUNTER      null=N
+   - Название                 VARCHAR      null=Y
+   - Описание                 VARCHAR      null=Y
+   - ПлощадьКвМ               INTEGER      null=Y
+   - Вместимость              INTEGER      null=Y
+   - ЦенаЧас                  CURRENCY     null=Y
+   UNIQUE   Index_437D3794_E14E_43A3 (КодЗала)
+   index    ix_hall_name           (Название)
+   строк: 5
+
+Таблица: Клиент
+   - КодКлиента               COUNTER      null=N
+   - ФИО                      VARCHAR      null=Y
+   - Почта                    VARCHAR      null=Y
+   - Пароль                   VARCHAR      null=Y
+   - Телефон                  VARCHAR      null=Y
+   - ДатаРождения             DATETIME     null=Y
+   UNIQUE   Index_1D6EEA2D_7AC8_4F0A (КодКлиента)
+   UNIQUE   uq_pochta              (Почта)
+   строк: 8
+
+Таблица: Съёмка
+   - НомерСъёмки              COUNTER      null=N
+   - КодКлиента               INTEGER      null=Y
+   - КодФотографа             INTEGER      null=Y
+   - КодЗала                  INTEGER      null=Y
+   - ДатаСъёмки               DATETIME     null=Y
+   - ВремяНачала              VARCHAR      null=Y
+   - ЧасовАренды              INTEGER      null=Y
+   - СуммаОплаты              CURRENCY     null=Y
+   - СпособОплаты             VARCHAR      null=Y
+   - СтатусСъёмки             VARCHAR      null=Y
+   UNIQUE   Index_3BEF1EE3_3671_40CE (НомерСъёмки)
+   index    fk_Съёмка_1            (КодКлиента)
+   index    fk_Съёмка_2            (КодФотографа)
+   index    fk_Съёмка_3            (КодЗала)
+   index    ix_shoot_client        (КодКлиента)
+   index    ix_shoot_date          (ДатаСъёмки)
+   index    ix_shoot_hall          (КодЗала)
+   index    ix_shoot_photo         (КодФотографа)
+   строк: 10
+
+Таблица: Фотограф
+   - КодФотографа             COUNTER      null=N
+   - ФИО                      VARCHAR      null=Y
+   - Специализация            VARCHAR      null=Y
+   - Телефон                  VARCHAR      null=Y
+   - ГрафикРаботы             VARCHAR      null=Y
+   - СтажЛет                  INTEGER      null=Y
+   UNIQUE   Index_B6658E75_89CE_4C7A (КодФотографа)
+   index    ix_photographer_spec   (Специализация)
+   строк: 5

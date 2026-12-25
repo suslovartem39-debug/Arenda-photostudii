@@ -12,7 +12,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db_builder import (
-    build_database, write_schema_version, counter, text, integer, currency, datetime_,
+    build_database, write_schema_version, dump_schema,
+    counter, text, integer, currency, datetime_,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,11 @@ TABLES = [
             datetime_("ДатаРождения"),
         ],
         "primary_key": "КодКлиента",
+        # UNIQUE-индекс: почта клиента не должна повторяться
+        # (аналог UNIQUE-ограничения; Access не даёт его в CREATE TABLE).
+        "indexes": [
+            {"columns": ["Почта"], "unique": True, "name": "uq_pochta"},
+        ],
         "rows": [
             ("Тимофеев Демьян Маркович", "wizi-banike39@mail.ru", DEMO_PASSWORD_HASH,
              "+7 (912) 341-22-10", "1995-05-14 00:00:00"),
@@ -69,6 +75,10 @@ TABLES = [
             integer("СтажЛет"),
         ],
         "primary_key": "КодФотографа",
+        # Индекс по специализации — ускоряет фильтрацию фотографов по жанру.
+        "indexes": [
+            {"columns": ["Специализация"], "name": "ix_photographer_spec"},
+        ],
         "rows": [
             ("Суслов Артём Александрович", "Портрет, бизнес-съёмка",
              "+7 (995) 399-37-40", "10:00-20:00", 9),
@@ -94,6 +104,10 @@ TABLES = [
             currency("ЦенаЧас"),
         ],
         "primary_key": "КодЗала",
+        # Индекс по названию зала — ускоряет сортировку и поиск в каталоге.
+        "indexes": [
+            {"columns": ["Название"], "name": "ix_hall_name"},
+        ],
         "rows": [
             ("Белый циклорама-зал", "Зал с белым фоном-циклорамой и светом",
              80, 10, 2500.0),
@@ -129,6 +143,13 @@ TABLES = [
             {"column": "КодФотографа", "ref_table": "Фотограф", "ref_column": "КодФотографа"},
             {"column": "КодЗала", "ref_table": "Зал", "ref_column": "КодЗала"},
         ],
+        # Индексы по FK-полям и дате съёмки — ускоряют JOIN и фильтрацию.
+        "indexes": [
+            {"columns": ["КодКлиента"], "name": "ix_shoot_client"},
+            {"columns": ["КодФотографа"], "name": "ix_shoot_photo"},
+            {"columns": ["КодЗала"], "name": "ix_shoot_hall"},
+            {"columns": ["ДатаСъёмки"], "name": "ix_shoot_date"},
+        ],
         "rows": [
             (1, 1, 1, "2026-05-10 00:00:00", "12:00", 2, 5000.0, "Карта", "Подтверждено"),
             (4, 2, 2, "2026-05-12 00:00:00", "15:00", 3, 10500.0, "Наличные", "Подтверждено"),
@@ -149,4 +170,6 @@ if __name__ == "__main__":
     build_database(DB_PATH, TABLES)
     # Фиксируем версию схемы в служебной таблице _SchemaInfo
     write_schema_version(DB_PATH)
+    # Снимок схемы (таблицы, колонки, индексы, число строк) — вместо EXPLAIN
+    dump_schema(DB_PATH, os.path.join(BASE_DIR, "schema_report.txt"))
     print("База создана:", DB_PATH)
